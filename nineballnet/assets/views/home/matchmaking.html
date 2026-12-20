@@ -1,0 +1,348 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-12">
+    <div id="lobby-ui" class="max-w-md mx-auto bg-white dark:bg-gray-800 rounded-lg shadow-xl p-8 text-center border border-gray-200 dark:border-gray-700">
+        <h1 class="text-3xl font-bold mb-6 text-gray-900 dark:text-white">Matchmaking</h1>
+        
+        <div class="mb-8 text-left bg-gray-50 dark:bg-gray-700/50 p-5 rounded-lg border border-gray-100 dark:border-gray-600">
+            <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-3 border-b border-gray-200 dark:border-gray-600 pb-2">
+                Game Guide
+            </h2>
+            <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
+                This game follows the standard 
+                <a href="https://en.wikipedia.org/wiki/Nine-ball" target="_blank" rel="noopener noreferrer" class="text-blue-600 dark:text-blue-400 hover:underline font-medium">
+                    Nine-ball Ruleset (Wikipedia)
+                </a>.
+            </p>
+            <div class="mb-4">
+                <h3 class="text-sm font-bold text-gray-700 dark:text-gray-200 mb-2 uppercase tracking-wide">Controls</h3>
+                <ul class="text-sm space-y-2 text-gray-600 dark:text-gray-300">
+                    <li class="flex items-start">
+                        <span class="font-mono bg-gray-200 dark:bg-gray-600 px-1.5 rounded mr-2 text-xs py-0.5">MOUSE</span>
+                        <span>Aim the shot</span>
+                    </li>
+                    <li class="flex items-start">
+                        <span class="font-mono bg-gray-200 dark:bg-gray-600 px-1.5 rounded mr-2 text-xs py-0.5">SPACE</span>
+                        <span>Shoot the ball</span>
+                    </li>
+                    <li class="flex items-start">
+                        <span class="font-mono bg-gray-200 dark:bg-gray-600 px-1.5 rounded mr-2 text-xs py-0.5">A KEY</span>
+                        <span>Place ball (after scratch)</span>
+                    </li>
+                </ul>
+            </div>
+            <div class="text-xs bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-200 p-3 rounded leading-relaxed">
+                <strong>Aiming Tip:</strong> The cue ball will move towards the point of the cursor.
+            </div>
+        </div>
+
+        <div id="status-container" class="hidden bg-blue-50 dark:bg-blue-900/20 p-4 border-b border-blue-100 dark:border-blue-800 transition-all">
+    <div class="flex items-center justify-center space-x-4">
+        <div id="loader" class="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600"></div>
+        
+        <p id="status-text" class="text-sm text-blue-800 dark:text-blue-200 font-medium">
+            Initializing search...
+        </p>
+
+        <button onclick="cancelSearch()" 
+                class="px-3 py-1 text-xs font-bold text-red-600 border border-red-200 bg-white rounded hover:bg-red-50 hover:border-red-400 transition-colors">
+            CANCEL
+        </button>
+    </div>
+</div>
+
+        <button id="find-match-btn" 
+                onclick="handleFindMatch()"
+                class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg transition duration-200 ease-in-out transform hover:scale-105 shadow-md">
+            Find Match
+        </button>
+    </div>
+
+    <div id="game-view" class="hidden fixed inset-0 bg-black z-50 flex items-center justify-center">
+        <canvas id="nineball-canvas" class="max-w-full max-h-full shadow-2xl focus:outline-none" tabindex="0"></canvas>
+        
+        <div id="overlay-status" class="absolute top-4 left-4 text-white bg-black bg-opacity-50 px-3 py-1 rounded text-sm font-mono">
+            Initializing Wasm Engine...
+        </div>
+
+        <div id="game-over-modal" class="hidden absolute inset-0 bg-black bg-opacity-90 flex flex-col items-center justify-center z-50">
+            <h2 class="text-4xl font-bold text-white mb-4">Game Over</h2>
+            <div class="flex space-x-4">
+                <button onclick="handleReload()" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-8 rounded-lg border border-blue-500">
+                    Return to Lobby
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    const userToken = "{{ token }}";
+    import init, { run_game } from '/static/pkg/nineball_wasm.js';
+
+    let isPolling = false;
+
+    // ==========================================
+    // 1. HELPER FUNCTIONS
+    // ==========================================
+
+    function setUIState(state, msg = "Initializing search...") {
+        const container = document.getElementById('status-container');
+        const txt = document.getElementById('status-text');
+        
+        if (!container || !txt) return;
+
+        if (state === 'searching') {
+            container.classList.remove('hidden');
+            txt.innerText = msg;
+        } else {
+            container.classList.add('hidden');
+        }
+    }
+
+    // NEW: Cancel Search Logic
+    async function cancelSearch() {
+        console.log("Cancelling search...");
+        
+        // 1. Stop the browser polling immediately
+        isPolling = false;
+
+        // 2. Reset UI to "Idle" (Show Find Match button again)
+        setUIState('idle');
+
+        // 3. Tell backend to remove us from the queue
+        // We reuse /leave because it cleans up 'searching' status too.
+        try {
+            await fetch('/api/matchmaking/leave', { 
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${userToken}` }
+            });
+        } catch(e) { 
+            console.warn("Cancel request failed", e); 
+        }
+    }
+
+    async function handleReload() {
+        try {
+            await fetch('/api/matchmaking/leave', { 
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${userToken}` }
+            });
+        } catch(e) {}
+        window.location.reload();
+    }
+
+    function showGameOver(reason = "Game Over") {
+        const modal = document.getElementById('game-over-modal');
+        if (!modal) return;
+
+        const title = modal.querySelector('h2');
+        if (title) {
+            title.innerText = reason;
+            title.className = reason === "Opponent Disconnected" 
+                ? "text-4xl font-bold mb-4 text-red-500" 
+                : "text-4xl font-bold mb-4 text-white";
+        }
+
+        modal.classList.remove('hidden');
+
+        try {
+            fetch('/api/matchmaking/leave', { 
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${userToken}` }
+            });
+        } catch(e) {}
+    }
+
+    // ==========================================
+    // 2. MAIN LOGIC
+    // ==========================================
+
+    async function createGame() {
+        setUIState('searching');
+        try {
+            const response = await fetch('/api/matchmaking/find', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${userToken}`
+                }
+            });
+
+            if (!response.ok) throw new Error("Search failed");
+            startPolling();
+        } catch (err) {
+            console.error(err);
+            setUIState('idle');
+            alert("Could not start search: " + err.message);
+        }
+    }
+
+    async function joinGame(matchId) {
+        document.body.style.cursor = 'wait';
+        try {
+            const response = await fetch('/api/matchmaking/join', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${userToken}`
+                },
+                body: JSON.stringify({ match_id: matchId })
+            });
+
+            if (!response.ok) throw new Error(await response.text());
+
+            const ticket = await response.json();
+            await handleMatchFound(ticket);
+
+        } catch (err) {
+            alert("Join failed: " + err.message);
+        } finally {
+            document.body.style.cursor = 'default';
+        }
+    }
+
+    function startPolling() {
+        if (isPolling) return;
+        isPolling = true;
+        let idleRetries = 0; 
+
+        const poll = async () => {
+            if (!isPolling) return;
+            try {
+                const t = new Date().getTime();
+                const response = await fetch(`/api/matchmaking/status?t=${t}`, {
+                    headers: { 'Authorization': `Bearer ${userToken}` }
+                });
+                
+                if (response.ok) {
+                    const text = await response.text();
+                    
+                    if (text === "searching") {
+                        idleRetries = 0;
+                        setTimeout(poll, 1500);
+                    } else if (text === "idle" || text === "finished") {
+                        idleRetries++;
+                        if (idleRetries < 5) {
+                            setTimeout(poll, 1000);
+                        } else {
+                            // Only stop if we really think it's idle and user hasn't cancelled
+                            if (isPolling) {
+                                isPolling = false;
+                                setUIState('idle');
+                            }
+                        }
+                    } else {
+                        isPolling = false;
+                        try {
+                            const ticket = JSON.parse(text);
+                            await handleMatchFound(ticket);
+                        } catch(e) { setTimeout(poll, 1500); }
+                    }
+                } else { setTimeout(poll, 3000); }
+            } catch (err) { setTimeout(poll, 3000); }
+        };
+        poll();
+    }
+
+    async function handleMatchFound(ticket) {
+        const statusText = document.getElementById('status-text');
+        if (statusText) statusText.innerText = "Match Found! Connecting...";
+        
+        document.getElementById('game-view').classList.remove('hidden');
+        document.getElementById('overlay-status').innerText = "Connecting...";
+
+        // FLAGS
+        let gameHasLaunched = false;
+        let gameEndedLocally = false; // <--- NEW: Prevents Watchdog from claiming "Disconnect"
+
+        try {
+            await init(); 
+            
+            // --- WATCHDOG (Polls for opponent disconnects) ---
+            const gameWatcher = setInterval(async () => {
+                // If we already know the game ended naturally, stop checking.
+                if (gameEndedLocally) {
+                    clearInterval(gameWatcher);
+                    return;
+                }
+
+                try {
+                    const t = new Date().getTime();
+                    const res = await fetch(`/api/matchmaking/status?t=${t}`, {
+                         headers: { 'Authorization': `Bearer ${userToken}` }
+                    });
+                    if (res.ok) {
+                        const text = await res.text();
+                        // If DB says finished, BUT we haven't finished locally yet...
+                        // It implies the Server died or Opponent quit before we were done.
+                        if ((text === "finished" || text === "idle") && !gameEndedLocally) {
+                            console.log("Watchdog: Game ended remotely.");
+                            clearInterval(gameWatcher);
+                            showGameOver("Opponent Disconnected"); 
+                        }
+                    }
+                } catch(e) {}
+            }, 2000);
+
+            // --- RUN GAME ---
+            // This blocks until the game exits (or crashes)
+            await run_game("nineball-canvas", ticket.gateway_url, ticket.handoff_token);
+            
+            // If we reach this line, the WASM exited cleanly!
+            gameEndedLocally = true; 
+            clearInterval(gameWatcher);
+            showGameOver("Game Over"); // Correct Message
+
+        } catch (e) {
+            const errStr = String(e);
+
+            // CASE 1: Game Loop Starting (Not an error)
+            if (errStr.includes("control flow")) {
+                console.log("Game loop running...");
+                gameHasLaunched = true; 
+                document.getElementById('overlay-status').innerText = "";
+            } 
+            // CASE 2: WASM Exit via Panic (Also a Natural End)
+            else if (gameHasLaunched && (errStr.includes("unreachable") || errStr.includes("recursive use"))) {
+                console.log("Game exited via WASM panic (Natural End).");
+                gameEndedLocally = true; // <--- Mark as natural
+                clearInterval(gameWatcher);
+                showGameOver("Game Over"); // Correct Message
+            }
+            // CASE 3: Actual Crash
+            else {
+                console.error("WASM Crash:", e);
+                if (!gameHasLaunched) {
+                    alert("Game Engine Error: " + errStr);
+                    handleReload();
+                } else {
+                    // Graceful crash handling
+                    gameEndedLocally = true;
+                    clearInterval(gameWatcher);
+                    showGameOver("Game Over");
+                }
+            }
+        }
+    }
+    // ==========================================
+    // 3. EXPORTS & LISTENERS
+    // ==========================================
+
+    window.createGame = createGame;
+    window.handleFindMatch = createGame; 
+    window.joinGame = joinGame;
+    window.handleReload = handleReload;
+    window.cancelSearch = cancelSearch; // <--- Exported Here
+    window.onGameFinished = () => showGameOver("Game Over");
+
+    window.addEventListener('beforeunload', () => {
+        fetch('/api/matchmaking/leave', { 
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${userToken}` },
+            keepalive: true
+        });
+    });
+</script>
+{% endblock %}
