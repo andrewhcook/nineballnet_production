@@ -3,7 +3,6 @@ name = "nine_ball_game"
 version = "0.1.0"
 edition = "2021"
 
-# The shared protocol
 [lib]
 path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
@@ -12,8 +11,6 @@ crate-type = ["cdylib", "rlib"]
 name = "server"
 path = "src/server/main.rs"
 
-
-
 [dependencies]
 bevy = { version = "0.14.2", features = ["webgl2"] }
 bevy_rapier3d = { version = "0.27.0", features = ["enhanced-determinism", "wasm-bindgen"] }
@@ -21,7 +18,7 @@ serde = { version = "1.0.216", features = ["derive"] }
 serde_json = "1.0.145"
 bincode = "1.3.3"
 # Crucial dependency for browser client
-ewebsock = { version = "0.6.0", features = ["tls"] } 
+ewebsock = { version = "0.6.0", features = ["tls"] }
 meshtext = "0.3.1"
 renet = "0.0.15"
 rand = "0.9.2"

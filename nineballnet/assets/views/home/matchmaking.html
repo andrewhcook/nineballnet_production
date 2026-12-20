@@ -30,6 +30,10 @@
                         <span class="font-mono bg-gray-200 dark:bg-gray-600 px-1.5 rounded mr-2 text-xs py-0.5">A KEY</span>
                         <span>Place ball (after scratch)</span>
                     </li>
+                    <li class="flex items-start">
+                        <span class="font-mono bg-gray-200 dark:bg-gray-600 px-1.5 rounded mr-2 text-xs py-0.5">SPIN / R</span>
+                        <span>Drag cue-ball widget (bottom-right) for spin; press R or right-click to reset</span>
+                    </li>
                 </ul>
             </div>
             <div class="text-xs bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-200 p-3 rounded leading-relaxed">
@@ -38,19 +42,19 @@
         </div>
 
         <div id="status-container" class="hidden bg-blue-50 dark:bg-blue-900/20 p-4 border-b border-blue-100 dark:border-blue-800 transition-all">
-    <div class="flex items-center justify-center space-x-4">
-        <div id="loader" class="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600"></div>
-        
-        <p id="status-text" class="text-sm text-blue-800 dark:text-blue-200 font-medium">
-            Initializing search...
-        </p>
+            <div class="flex items-center justify-center space-x-4">
+                <div id="loader" class="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600"></div>
+                
+                <p id="status-text" class="text-sm text-blue-800 dark:text-blue-200 font-medium">
+                    Initializing search...
+                </p>
 
-        <button onclick="cancelSearch()" 
-                class="px-3 py-1 text-xs font-bold text-red-600 border border-red-200 bg-white rounded hover:bg-red-50 hover:border-red-400 transition-colors">
-            CANCEL
-        </button>
-    </div>
-</div>
+                <button onclick="cancelSearch()" 
+                        class="px-3 py-1 text-xs font-bold text-red-600 border border-red-200 bg-white rounded hover:bg-red-50 hover:border-red-400 transition-colors">
+                    CANCEL
+                </button>
+            </div>
+        </div>
 
         <button id="find-match-btn" 
                 onclick="handleFindMatch()"
@@ -67,7 +71,8 @@
         </div>
 
         <div id="game-over-modal" class="hidden absolute inset-0 bg-black bg-opacity-90 flex flex-col items-center justify-center z-50">
-            <h2 class="text-4xl font-bold text-white mb-4">Game Over</h2>
+            <h2 class="text-4xl font-bold text-white mb-2">Game Over</h2>
+            <p id="game-over-subtitle" class="text-lg text-gray-300 mb-6"></p>
             <div class="flex space-x-4">
                 <button onclick="handleReload()" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-8 rounded-lg border border-blue-500">
                     Return to Lobby
@@ -82,6 +87,8 @@
     import init, { run_game } from '/static/pkg/nineball_wasm.js';
 
     let isPolling = false;
+    let gameEndedLocally = false;
+    let activeGameWatcher = null;
 
     // ==========================================
     // 1. HELPER FUNCTIONS
@@ -101,18 +108,12 @@
         }
     }
 
-    // NEW: Cancel Search Logic
     async function cancelSearch() {
         console.log("Cancelling search...");
         
-        // 1. Stop the browser polling immediately
         isPolling = false;
-
-        // 2. Reset UI to "Idle" (Show Find Match button again)
         setUIState('idle');
 
-        // 3. Tell backend to remove us from the queue
-        // We reuse /leave because it cleans up 'searching' status too.
         try {
             await fetch('/api/matchmaking/leave', { 
                 method: 'POST',
@@ -133,7 +134,13 @@
         window.location.reload();
     }
 
-    function showGameOver(reason = "Game Over") {
+    function showGameOver(reason = "Game Over", subtitle = "") {
+        gameEndedLocally = true;
+        if (activeGameWatcher) {
+            clearInterval(activeGameWatcher);
+            activeGameWatcher = null;
+        }
+
         const modal = document.getElementById('game-over-modal');
         if (!modal) return;
 
@@ -141,8 +148,13 @@
         if (title) {
             title.innerText = reason;
             title.className = reason === "Opponent Disconnected" 
-                ? "text-4xl font-bold mb-4 text-red-500" 
-                : "text-4xl font-bold mb-4 text-white";
+                ? "text-4xl font-bold mb-2 text-red-500" 
+                : "text-4xl font-bold mb-2 text-amber-300";
+        }
+
+        const sub = document.getElementById('game-over-subtitle');
+        if (sub) {
+            sub.innerText = subtitle || "";
         }
 
         modal.classList.remove('hidden');
@@ -227,7 +239,6 @@
                         if (idleRetries < 5) {
                             setTimeout(poll, 1000);
                         } else {
-                            // Only stop if we really think it's idle and user hasn't cancelled
                             if (isPolling) {
                                 isPolling = false;
                                 setUIState('idle');
@@ -253,63 +264,61 @@
         document.getElementById('game-view').classList.remove('hidden');
         document.getElementById('overlay-status').innerText = "Connecting...";
 
-        // FLAGS
         let gameHasLaunched = false;
-        let gameEndedLocally = false; // <--- NEW: Prevents Watchdog from claiming "Disconnect"
+        gameEndedLocally = false;
+        if (activeGameWatcher) {
+            clearInterval(activeGameWatcher);
+            activeGameWatcher = null;
+        }
 
         try {
             await init(); 
             
             // --- WATCHDOG (Polls for opponent disconnects) ---
-            const gameWatcher = setInterval(async () => {
-                // If we already know the game ended naturally, stop checking.
+            activeGameWatcher = setInterval(async () => {
                 if (gameEndedLocally) {
-                    clearInterval(gameWatcher);
+                    clearInterval(activeGameWatcher);
+                    activeGameWatcher = null;
                     return;
                 }
 
                 try {
                     const t = new Date().getTime();
                     const res = await fetch(`/api/matchmaking/status?t=${t}`, {
-                         headers: { 'Authorization': `Bearer ${userToken}` }
+                        headers: { 'Authorization': `Bearer ${userToken}` }
                     });
                     if (res.ok) {
                         const text = await res.text();
-                        // If DB says finished, BUT we haven't finished locally yet...
-                        // It implies the Server died or Opponent quit before we were done.
                         if ((text === "finished" || text === "idle") && !gameEndedLocally) {
                             console.log("Watchdog: Game ended remotely.");
-                            clearInterval(gameWatcher);
-                            showGameOver("Opponent Disconnected"); 
+                            showGameOver("Opponent Disconnected", "Your opponent left the match."); 
                         }
                     }
                 } catch(e) {}
             }, 2000);
 
             // --- RUN GAME ---
-            // This blocks until the game exits (or crashes)
             await run_game("nineball-canvas", ticket.gateway_url, ticket.handoff_token);
             
-            // If we reach this line, the WASM exited cleanly!
-            gameEndedLocally = true; 
-            clearInterval(gameWatcher);
-            showGameOver("Game Over"); // Correct Message
+            if (!gameEndedLocally) {
+                showGameOver("Game Over");
+            }
 
         } catch (e) {
             const errStr = String(e);
 
-            // CASE 1: Game Loop Starting (Not an error)
+            // CASE 1: Game Loop Starting (Normal Bevy/winit control flow exception)
             if (errStr.includes("control flow")) {
                 console.log("Game loop running...");
                 gameHasLaunched = true; 
                 document.getElementById('overlay-status').innerText = "";
             } 
-            // CASE 2: WASM Exit via Panic (Also a Natural End)
+            // CASE 2: WASM Exit via Panic (Natural End)
             else if (gameHasLaunched && (errStr.includes("unreachable") || errStr.includes("recursive use"))) {
                 console.log("Game exited via WASM panic (Natural End).");
-                gameEndedLocally = true; // <--- Mark as natural
-                clearInterval(gameWatcher);
-                showGameOver("Game Over"); // Correct Message
+                if (!gameEndedLocally) {
+                    showGameOver("Game Over");
+                }
             }
             // CASE 3: Actual Crash
             else {
@@ -317,15 +326,13 @@
                 if (!gameHasLaunched) {
                     alert("Game Engine Error: " + errStr);
                     handleReload();
-                } else {
-                    // Graceful crash handling
-                    gameEndedLocally = true;
-                    clearInterval(gameWatcher);
+                } else if (!gameEndedLocally) {
                     showGameOver("Game Over");
                 }
             }
         }
     }
+
     // ==========================================
     // 3. EXPORTS & LISTENERS
     // ==========================================
@@ -334,8 +341,8 @@
     window.handleFindMatch = createGame; 
     window.joinGame = joinGame;
     window.handleReload = handleReload;
-    window.cancelSearch = cancelSearch; // <--- Exported Here
-    window.onGameFinished = () => showGameOver("Game Over");
+    window.cancelSearch = cancelSearch;
+    window.onGameFinished = (title = "Game Over", subtitle = "") => showGameOver(title, subtitle);
 
     window.addEventListener('beforeunload', () => {
         fetch('/api/matchmaking/leave', { 
