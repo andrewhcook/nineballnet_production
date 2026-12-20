@@ -8,8 +8,8 @@ use loco_rs::{
 };
 use tracing::info;
 
-const I18N_DIR: &str = "assets/shared.ftl";
-const I18N_SHARED: &str = "assets/i18n/shared.ftl";
+const I18N_DIR: &str = "assets";
+const I18N_SHARED: &str = "assets/shared.ftl";
 #[allow(clippy::module_name_repetitions)]
 pub struct ViewEngineInitializer;
 
