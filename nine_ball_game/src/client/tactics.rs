@@ -18,7 +18,7 @@ use crate::{
 
 use super::{
     ball_color, compute_shot_angvel, get_vec3_of_local_cursor_position_from_global,
-    increase_shot_power, rotate_torus, setup, setup_physics, update_spin_widget, update_power_meter, spawn_right_controls_hud, CueBall,
+    increase_shot_power, rotate_torus, setup, setup_physics, update_spin_widget, update_power_meter, spawn_right_controls_hud, fit_camera_to_table, CueBall,
     MyGameCamera, PoolBalls, ShotPower, TargetBallTorus, FONT_BYTES, SpinSelection, SpinLabelText,
 };
 
@@ -101,6 +101,7 @@ pub fn run_tactics_engine(canvas_id: String) {
                 rotate_torus,
                 update_target_torus,
                 despawn_pocketed_tactic_balls,
+                fit_camera_to_table,
             ),
         )
         .add_systems(
