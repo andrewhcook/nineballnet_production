@@ -24,6 +24,10 @@ pub struct Model {
     pub email_verified_at: Option<DateTimeWithTimeZone>,
     pub magic_link_token: Option<String>,
     pub magic_link_expiration: Option<DateTimeWithTimeZone>,
+    pub game_rating: i32,
+    pub puzzle_rating: i32,
+    pub puzzles_solved: i32,
+    pub best_timed_runout: i32,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

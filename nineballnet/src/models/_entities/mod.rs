@@ -4,3 +4,6 @@ pub mod prelude;
 
 pub mod matches;
 pub mod users;
+pub mod tactic_attempts;
+pub mod tactic_runs;
+pub mod tactics;

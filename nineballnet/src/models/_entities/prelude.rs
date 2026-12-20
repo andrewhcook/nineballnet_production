@@ -2,3 +2,6 @@
 
 pub use super::matches::Entity as Matches;
 pub use super::users::Entity as Users;
+pub use super::tactic_attempts::Entity as TacticAttempts;
+pub use super::tactic_runs::Entity as TacticRuns;
+pub use super::tactics::Entity as Tactics;
