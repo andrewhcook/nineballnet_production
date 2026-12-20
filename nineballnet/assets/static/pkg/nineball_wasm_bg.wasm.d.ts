@@ -1,7 +1,10 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const load_tactic_json: (a: number, b: number) => [number, number];
+export const reset_tactic: () => void;
 export const run_game: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const run_tactics_engine: (a: number, b: number) => void;
 export const wgpu_render_bundle_draw: (a: number, b: number, c: number, d: number, e: number) => void;
 export const wgpu_render_bundle_draw_indexed: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const wgpu_render_bundle_set_pipeline: (a: number, b: bigint) => void;
@@ -17,17 +20,17 @@ export const wgpu_render_bundle_push_debug_group: (a: number, b: number) => void
 export const wasm_bindgen__convert__closures_____invoke__hbf9a4eb4c9a86116: (a: number, b: number, c: any) => [number, number];
 export const wasm_bindgen__convert__closures_____invoke__hf7548c036ce0fc54: (a: number, b: number, c: any, d: any) => void;
 export const wasm_bindgen__convert__closures_____invoke__h01f901d282a02a40: (a: number, b: number, c: any) => void;
+export const wasm_bindgen__convert__closures_____invoke__h01f901d282a02a40_10: (a: number, b: number, c: any) => void;
 export const wasm_bindgen__convert__closures_____invoke__h01f901d282a02a40_11: (a: number, b: number, c: any) => void;
 export const wasm_bindgen__convert__closures_____invoke__h01f901d282a02a40_12: (a: number, b: number, c: any) => void;
 export const wasm_bindgen__convert__closures_____invoke__h01f901d282a02a40_14: (a: number, b: number, c: any) => void;
-export const wasm_bindgen__convert__closures_____invoke__h01f901d282a02a40_5: (a: number, b: number, c: any) => void;
-export const wasm_bindgen__convert__closures_____invoke__h01f901d282a02a40_7: (a: number, b: number, c: any) => void;
+export const wasm_bindgen__convert__closures_____invoke__h01f901d282a02a40_15: (a: number, b: number, c: any) => void;
+export const wasm_bindgen__convert__closures_____invoke__h01f901d282a02a40_17: (a: number, b: number, c: any) => void;
 export const wasm_bindgen__convert__closures_____invoke__h01f901d282a02a40_8: (a: number, b: number, c: any) => void;
-export const wasm_bindgen__convert__closures_____invoke__h01f901d282a02a40_9: (a: number, b: number, c: any) => void;
 export const wasm_bindgen__convert__closures_____invoke__h63c0a5c1a59cbd2c: (a: number, b: number, c: any) => void;
-export const wasm_bindgen__convert__closures_____invoke__h63c0a5c1a59cbd2c_10: (a: number, b: number, c: any) => void;
 export const wasm_bindgen__convert__closures_____invoke__h63c0a5c1a59cbd2c_13: (a: number, b: number, c: any) => void;
-export const wasm_bindgen__convert__closures_____invoke__h63c0a5c1a59cbd2c_6: (a: number, b: number, c: any) => void;
+export const wasm_bindgen__convert__closures_____invoke__h63c0a5c1a59cbd2c_16: (a: number, b: number, c: any) => void;
+export const wasm_bindgen__convert__closures_____invoke__h63c0a5c1a59cbd2c_9: (a: number, b: number, c: any) => void;
 export const wasm_bindgen__convert__closures_____invoke__h51f46262538532f2: (a: number, b: number) => void;
 export const wasm_bindgen__convert__closures_____invoke__h5cf7052e85a07e10: (a: number, b: number) => void;
 export const __wbindgen_malloc: (a: number, b: number) => number;

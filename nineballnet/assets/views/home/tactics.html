@@ -1,0 +1,471 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container mx-auto px-4 py-6 max-w-6xl font-sans">
+
+    <!-- Top Ratings & Stats Strip -->
+    <div class="flex flex-wrap items-center justify-between gap-4 mb-5 bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 px-5 py-4">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Nine-Ball Tactics</h1>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                Mouse to aim • SPACE to shoot • Drag bottom-right cue ball for spin (R to reset) • A or Click for ball-in-hand
+            </p>
+        </div>
+
+        <div class="flex items-center gap-4 text-sm">
+            <div class="px-3.5 py-2 rounded-lg bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800">
+                <div class="text-[11px] uppercase tracking-wider text-blue-600 dark:text-blue-300 font-semibold">Puzzle Rating</div>
+                <div class="flex items-baseline gap-2">
+                    <span id="puzzle-rating-val" class="text-xl font-bold text-gray-900 dark:text-white">{{ puzzle_rating }}</span>
+                    <span id="puzzle-rating-delta" class="text-xs font-bold hidden"></span>
+                </div>
+            </div>
+
+            <div class="px-3.5 py-2 rounded-lg bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700">
+                <div class="text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400 font-semibold">Game Rating</div>
+                <div class="text-xl font-bold text-gray-900 dark:text-white">{{ game_rating }}</div>
+            </div>
+
+            <div class="px-3.5 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
+                <div class="text-[11px] uppercase tracking-wider text-amber-700 dark:text-amber-300 font-semibold">Best Timed Runout</div>
+                <div id="best-timed-val" class="text-xl font-bold text-gray-900 dark:text-white">{{ best_timed_runout }}</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mode Tabs & Filter Bar -->
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 overflow-hidden mb-5">
+        <div class="flex border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 text-sm font-semibold">
+            <button id="tab-open_play" onclick="selectMode('open_play')"
+                    class="flex-1 py-3 px-4 border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 bg-white dark:bg-gray-800 transition-colors">
+                Open Play
+            </button>
+            <button id="tab-time_runout" onclick="selectMode('time_runout')"
+                    class="flex-1 py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200 transition-colors">
+                Time-Based Runout
+            </button>
+            <button id="tab-shot_runout" onclick="selectMode('shot_runout')"
+                    class="flex-1 py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200 transition-colors">
+                Shot-Based Runout
+            </button>
+        </div>
+
+        <!-- Open Play Controls -->
+        <div id="controls-open_play" class="p-4 flex flex-wrap items-end gap-4">
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Min Rating</label>
+                <input id="filter-min-rating" type="number" min="800" max="2400" step="50" value="{{ default_min_rating }}"
+                       class="w-28 px-3 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm text-gray-900 dark:text-white">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Max Rating</label>
+                <input id="filter-max-rating" type="number" min="800" max="2400" step="50" value="{{ default_max_rating }}"
+                       class="w-28 px-3 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm text-gray-900 dark:text-white">
+            </div>
+            <div>
+                <label class="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Archetype</label>
+                <select id="filter-archetype"
+                        class="px-3 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm text-gray-900 dark:text-white">
+                    <option value="all">All Tactics</option>
+                    <option value="single_finish">9-Ball Finishes</option>
+                    <option value="short_runout">2–3 Ball Runouts</option>
+                    <option value="full_runout">4–6 Ball Runouts</option>
+                    <option value="combo">Combinations</option>
+                    <option value="snooker_kick">Snooker / Kicks</option>
+                </select>
+            </div>
+            <label class="flex items-center gap-2 text-xs font-medium text-gray-600 dark:text-gray-300 pb-2 cursor-pointer">
+                <input id="filter-strict-pocket" type="checkbox" class="rounded border-gray-300 text-blue-600">
+                Strict (miss ends tactic)
+            </label>
+            <button onclick="loadNextOpenTactic()"
+                    class="ml-auto bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm px-5 py-2 rounded-lg shadow transition-colors">
+                Load Tactic
+            </button>
+        </div>
+
+        <!-- Time-Based Runout Controls -->
+        <div id="controls-time_runout" class="hidden p-4 flex flex-wrap items-center justify-between gap-4">
+            <div class="text-sm text-gray-600 dark:text-gray-300">
+                Clear escalating racks before the clock hits zero. <strong>Any scratch, illegal contact, or turn with no ball pocketed ends the run.</strong>
+            </div>
+            <div class="flex items-center gap-4">
+                <div class="text-sm font-semibold text-gray-700 dark:text-gray-200">
+                    Streak: <span id="time-streak-val" class="text-blue-600 dark:text-blue-400 font-bold">0</span>
+                </div>
+                <button onclick="startRunout('time_runout')"
+                        class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm px-5 py-2 rounded-lg shadow transition-colors">
+                    Start Timed Runout
+                </button>
+            </div>
+        </div>
+
+        <!-- Shot-Based Runout Controls -->
+        <div id="controls-shot_runout" class="hidden p-4 flex flex-wrap items-center justify-between gap-4">
+            <div class="text-sm text-gray-600 dark:text-gray-300">
+                Pocket the 9-ball within each rack's <strong>par shot budget</strong>. Scratches, illegal first contact, or running out of shots ends the run.
+            </div>
+            <div class="flex items-center gap-4">
+                <div class="text-sm font-semibold text-gray-700 dark:text-gray-200">
+                    Streak: <span id="shot-streak-val" class="text-emerald-600 dark:text-emerald-400 font-bold">0</span>
+                </div>
+                <button onclick="startRunout('shot_runout')"
+                        class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-5 py-2 rounded-lg shadow transition-colors">
+                    Start Shot Runout
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Active Tactic Meta Bar + Canvas -->
+    <div class="bg-gray-950 rounded-xl shadow-2xl border border-gray-800 overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-gray-900 border-b border-gray-800 text-xs text-gray-300">
+            <div class="flex items-center gap-3">
+                <span id="tactic-title" class="font-bold text-white text-sm">Select a mode to begin</span>
+                <span id="tactic-rating-badge" class="hidden px-2 py-0.5 rounded bg-blue-900/60 text-blue-200 font-mono"></span>
+                <span id="tactic-mode-badge" class="hidden px-2 py-0.5 rounded bg-gray-800 text-gray-300 uppercase tracking-wider"></span>
+            </div>
+
+            <div class="flex items-center gap-4">
+                <span id="hud-live-metrics" class="font-mono text-amber-300"></span>
+                <button onclick="handleResetTactic()"
+                        class="px-3 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-200 font-semibold border border-gray-700">
+                    Reset
+                </button>
+                <button onclick="handleNextAction()"
+                        class="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold">
+                    Next Tactic
+                </button>
+            </div>
+        </div>
+
+        <div class="relative w-full h-[72vh] min-h-[540px] bg-black flex items-center justify-center">
+            <canvas id="tactics-canvas" class="w-full h-full focus:outline-none" tabindex="0"></canvas>
+
+            <div id="tactics-loading" class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center z-20">
+                <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mb-3"></div>
+                <p id="tactics-loading-text" class="text-sm text-gray-300 font-mono">Click "Load Tactic" or start a runout...</p>
+            </div>
+
+            <!-- Result Overlay -->
+            <div id="tactic-result-overlay" class="hidden absolute inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-30">
+                <div class="bg-gray-900 border border-gray-700 rounded-xl p-6 max-w-md w-full mx-4 text-center shadow-2xl">
+                    <h2 id="result-heading" class="text-3xl font-bold mb-1 text-white">Tactic Solved!</h2>
+                    <p id="result-reason" class="text-sm text-gray-300 mb-4"></p>
+
+                    <div class="grid grid-cols-2 gap-3 mb-5 text-left bg-gray-950/70 p-3.5 rounded-lg border border-gray-800 text-xs">
+                        <div>
+                            <div class="text-gray-400 uppercase">Puzzle Rating</div>
+                            <div id="result-rating-change" class="text-base font-bold text-white mt-0.5">—</div>
+                        </div>
+                        <div>
+                            <div class="text-gray-400 uppercase">Tactic Rating</div>
+                            <div id="result-tactic-rating" class="text-base font-bold text-gray-200 mt-0.5">—</div>
+                        </div>
+                        <div>
+                            <div class="text-gray-400 uppercase">Shots Taken</div>
+                            <div id="result-shots" class="text-base font-bold text-gray-200 mt-0.5">—</div>
+                        </div>
+                        <div>
+                            <div class="text-gray-400 uppercase">Time</div>
+                            <div id="result-time" class="text-base font-bold text-gray-200 mt-0.5">—</div>
+                        </div>
+                    </div>
+
+                    <div class="flex justify-center gap-3">
+                        <button onclick="handleRetryCurrent()"
+                                class="px-4 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 font-semibold text-sm border border-gray-700">
+                            Retry (Unrated)
+                        </button>
+                        <button id="result-next-btn" onclick="handleNextAction()"
+                                class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm">
+                            Next Tactic
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import init, { run_tactics_engine, load_tactic_json, reset_tactic } from '/static/pkg/nineball_wasm.js?v=3';
+
+    const userToken = "{{ token }}";
+    let engineStarted = false;
+    let currentMode = 'open_play';
+    let currentRunId = null;
+    let currentRunActive = false;
+    let currentTactic = null;
+
+    function authHeaders(extra = {}) {
+        const h = { ...extra };
+        if (userToken) {
+            h['Authorization'] = `Bearer ${userToken}`;
+        }
+        return h;
+    }
+
+    async function ensureEngine() {
+        if (engineStarted) return;
+        const overlay = document.getElementById('tactics-loading');
+        const txt = document.getElementById('tactics-loading-text');
+        overlay.classList.remove('hidden');
+        txt.innerText = 'Loading 3D Physics Engine (WASM)...';
+
+        await init('/static/pkg/nineball_wasm_bg.wasm?v=3');
+        try {
+            run_tactics_engine('tactics-canvas');
+            engineStarted = true;
+        } catch (e) {
+            if (String(e).includes('control flow')) {
+                engineStarted = true;
+            } else {
+                console.error('Tactics WASM startup error:', e);
+                txt.innerText = 'Failed to start WASM engine: ' + e;
+                throw e;
+            }
+        }
+        overlay.classList.add('hidden');
+    }
+
+    function selectMode(mode) {
+        currentMode = mode;
+        currentRunId = null;
+        currentRunActive = false;
+
+        for (const m of ['open_play', 'time_runout', 'shot_runout']) {
+            const tab = document.getElementById(`tab-${m}`);
+            const panel = document.getElementById(`controls-${m}`);
+            if (m === mode) {
+                tab.className = 'flex-1 py-3 px-4 border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 bg-white dark:bg-gray-800 transition-colors';
+                panel.classList.remove('hidden');
+            } else {
+                tab.className = 'flex-1 py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200 transition-colors';
+                panel.classList.add('hidden');
+            }
+        }
+    }
+
+    function pushTacticToWasm(tactic) {
+        currentTactic = tactic;
+        document.getElementById('tactic-result-overlay').classList.add('hidden');
+        document.getElementById('tactics-loading').classList.add('hidden');
+
+        document.getElementById('tactic-title').innerText = tactic.title;
+        const ratingBadge = document.getElementById('tactic-rating-badge');
+        ratingBadge.innerText = `Rating ${tactic.rating}`;
+        ratingBadge.classList.remove('hidden');
+
+        const modeBadge = document.getElementById('tactic-mode-badge');
+        modeBadge.innerText = tactic.mode.replace('_', ' ');
+        modeBadge.classList.remove('hidden');
+
+        load_tactic_json(JSON.stringify(tactic));
+        document.getElementById('tactics-canvas').focus();
+    }
+
+    async function loadNextOpenTactic() {
+        await ensureEngine();
+        const minR = document.getElementById('filter-min-rating').value;
+        const maxR = document.getElementById('filter-max-rating').value;
+        const arch = document.getElementById('filter-archetype').value;
+        const strict = document.getElementById('filter-strict-pocket').checked;
+
+        const qs = new URLSearchParams({
+            mode: 'open_play',
+            min_rating: minR,
+            max_rating: maxR,
+            archetype: arch,
+            fail_on_no_pocket: strict ? 'true' : 'false',
+        });
+
+        const res = await fetch(`/api/tactics/next?${qs.toString()}`, {
+            credentials: 'same-origin',
+            headers: authHeaders(),
+        });
+        if (!res.ok) {
+            alert('Could not load tactic: ' + (await res.text()));
+            return;
+        }
+        const tactic = await res.json();
+        pushTacticToWasm(tactic);
+    }
+
+    async function startRunout(mode) {
+        await ensureEngine();
+        currentMode = mode;
+
+        const res = await fetch('/api/tactics/runs/start', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ mode }),
+        });
+        if (!res.ok) {
+            alert('Could not start runout: ' + (await res.text()));
+            return;
+        }
+        const data = await res.json();
+        currentRunId = data.run_id;
+        currentRunActive = true;
+        updateStreakDisplay(mode, data.score);
+        pushTacticToWasm(data.tactic);
+    }
+
+    async function loadNextInRun() {
+        await ensureEngine();
+        const qs = new URLSearchParams({
+            mode: currentMode,
+            run_id: currentRunId,
+        });
+        const res = await fetch(`/api/tactics/next?${qs.toString()}`, {
+            credentials: 'same-origin',
+            headers: authHeaders(),
+        });
+        if (!res.ok) {
+            alert('Could not fetch next runout rack: ' + (await res.text()));
+            return;
+        }
+        const tactic = await res.json();
+        pushTacticToWasm(tactic);
+    }
+
+    function updateStreakDisplay(mode, score) {
+        if (mode === 'time_runout') {
+            document.getElementById('time-streak-val').innerText = score;
+        } else if (mode === 'shot_runout') {
+            document.getElementById('shot-streak-val').innerText = score;
+        }
+    }
+
+    function handleResetTactic() {
+        if (!engineStarted || !currentTactic) return;
+        document.getElementById('tactic-result-overlay').classList.add('hidden');
+        reset_tactic();
+        document.getElementById('tactics-canvas').focus();
+    }
+
+    function handleRetryCurrent() {
+        handleResetTactic();
+    }
+
+    async function handleNextAction() {
+        if (currentMode === 'open_play') {
+            await loadNextOpenTactic();
+        } else if (currentRunId && currentRunActive) {
+            await loadNextInRun();
+        } else {
+            await startRunout(currentMode);
+        }
+    }
+
+    // --- WASM -> JS Callbacks ---
+
+    window.onTacticHudUpdate = (shotsTaken, shotsLeft, timeLeftMs, targetBall) => {
+        const el = document.getElementById('hud-live-metrics');
+        if (!el) return;
+        const parts = [`Target: ${targetBall}-Ball`, `Shots: ${shotsTaken}`];
+        if (shotsLeft >= 0) parts.push(`Left: ${shotsLeft}`);
+        if (timeLeftMs >= 0) parts.push(`Clock: ${(timeLeftMs / 1000).toFixed(1)}s`);
+        el.innerText = parts.join('  •  ');
+    };
+
+    window.onTacticFinished = async (resultJson) => {
+        const result = JSON.parse(resultJson);
+        const overlay = document.getElementById('tactic-result-overlay');
+        const heading = document.getElementById('result-heading');
+        const reasonEl = document.getElementById('result-reason');
+
+        heading.innerText = result.solved ? 'Tactic Solved!' : 'Tactic Failed';
+        heading.className = result.solved
+            ? 'text-3xl font-bold mb-1 text-emerald-400'
+            : 'text-3xl font-bold mb-1 text-red-400';
+
+        const reasonLabels = {
+            scratch: 'Cue ball pocketed (scratch).',
+            illegal_contact: 'Illegal first contact — hit the lowest numbered ball first.',
+            no_pocket: 'Turn ended without pocketing an object ball.',
+            out_of_shots: 'Shot budget exceeded before pocketing the 9-ball.',
+            timeout: 'Time expired.',
+        };
+        reasonEl.innerText = result.solved
+            ? 'Clean 9-ball finish!'
+            : (reasonLabels[result.fail_reason] || 'Attempt failed.');
+
+        document.getElementById('result-shots').innerText = result.shots_taken;
+        document.getElementById('result-time').innerText = `${(result.elapsed_ms / 1000).toFixed(1)}s`;
+        document.getElementById('result-rating-change').innerText = 'Updating...';
+        overlay.classList.remove('hidden');
+
+        try {
+            const res = await fetch('/api/tactics/attempt', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: authHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({
+                    tactic_id: result.tactic_id,
+                    mode: result.mode,
+                    solved: result.solved,
+                    fail_reason: result.fail_reason,
+                    shots_taken: result.shots_taken,
+                    elapsed_ms: result.elapsed_ms,
+                    shot_log: result.shot_log,
+                    run_id: currentRunActive ? currentRunId : null,
+                }),
+            });
+
+            if (res.ok) {
+                const data = await res.json();
+                document.getElementById('puzzle-rating-val').innerText = data.new_puzzle_rating;
+                document.getElementById('best-timed-val').innerText = data.best_timed_runout;
+
+                const deltaBadge = document.getElementById('puzzle-rating-delta');
+                const ratingSummary = document.getElementById('result-rating-change');
+                if (data.rated) {
+                    const sign = data.rating_delta >= 0 ? '+' : '';
+                    deltaBadge.innerText = `${sign}${data.rating_delta}`;
+                    deltaBadge.className = data.rating_delta >= 0
+                        ? 'text-xs font-bold text-emerald-500'
+                        : 'text-xs font-bold text-red-500';
+                    ratingSummary.innerText = `${data.new_puzzle_rating} (${sign}${data.rating_delta})`;
+                    ratingSummary.className = data.rating_delta >= 0
+                        ? 'text-base font-bold text-emerald-400 mt-0.5'
+                        : 'text-base font-bold text-red-400 mt-0.5';
+                } else {
+                    deltaBadge.classList.add('hidden');
+                    ratingSummary.innerText = `${data.new_puzzle_rating} (unrated repeat)`;
+                    ratingSummary.className = 'text-base font-bold text-gray-300 mt-0.5';
+                }
+
+                document.getElementById('result-tactic-rating').innerText = data.tactic_new_rating;
+
+                if (data.run_score !== null && data.run_score !== undefined) {
+                    updateStreakDisplay(currentMode, data.run_score);
+                    currentRunActive = data.run_active;
+                    const nextBtn = document.getElementById('result-next-btn');
+                    nextBtn.innerText = data.run_active ? 'Next Rack in Streak' : 'Start New Runout';
+                } else {
+                    document.getElementById('result-next-btn').innerText = 'Next Tactic';
+                }
+            }
+        } catch (err) {
+            console.error('Failed to record tactic attempt:', err);
+        }
+    };
+
+    // Prevent Space from scrolling the page while aiming/shooting
+    window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+            e.preventDefault();
+        }
+    });
+
+    window.selectMode = selectMode;
+    window.loadNextOpenTactic = loadNextOpenTactic;
+    window.startRunout = startRunout;
+    window.handleResetTactic = handleResetTactic;
+    window.handleRetryCurrent = handleRetryCurrent;
+    window.handleNextAction = handleNextAction;
+</script>
+{% endblock %}

@@ -12,12 +12,17 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use wasm_bindgen::prelude::*;
 
+
 use crate::{
     ClientMessage, GamePhase, GameState, WhoseMove, CUE_BALL_RADIUS, STANDARD_BALL_RADIUS,
     TABLE_LENGTH, TABLE_WIDTH, TARGET_BALL_TORUS_DIMENSIONS,
 };
 
-const FONT_BYTES: &[u8] = include_bytes!("../../assets/fonts/Roboto-Black.ttf");
+#[path = "tactics.rs"]
+pub mod tactics;
+pub use tactics::{load_tactic_json, reset_tactic, run_tactics_engine};
+
+pub (super) const FONT_BYTES: &[u8] = include_bytes!("../../assets/fonts/Roboto-Black.ttf");
 const CAMERA_HEIGHT: Vec3 = Vec3 {
     x: 0.0,
     y: 1.97,
@@ -29,6 +34,15 @@ const SPIN_BORDER_PX: f32 = 2.0;
 const SPIN_INNER_PX: f32 = SPIN_BALL_PX - SPIN_BORDER_PX * 2.0;
 const SPIN_DOT_PX: f32 = 14.0;
 const MAX_SPIN_RADIUS: f32 = 0.78;
+
+const SHOT_POWER_MIN: f32 = 1.0;
+const SHOT_POWER_MAX: f32 = 4.5;
+const POWER_BAR_HEIGHT_PX: f32 = 14.0;
+
+#[derive(Component)]
+pub(super) struct PowerMeterFill;
+#[derive(Component)]
+pub(super) struct PowerMeterValueText;
 
 // --- JS Interop Bridge (Notifies lobby_browse.html / matchmaking.html) ---
 #[wasm_bindgen]
@@ -62,17 +76,19 @@ struct NetworkLifecycle {
     last_error: Option<String>,
 }
 
+
+
 // --- Single-Window Cue-Ball Spin Selection ---
 #[derive(Resource, Default)]
-struct SpinSelection {
+pub (super) struct SpinSelection {
     /// Normalized cue-tip offset: x = right(+)/left(-) English, y = follow(+)/draw(-)
-    offset: Vec2,
-    dragging: bool,
-    pointer_captured: bool,
+    pub (super) offset: Vec2,
+    pub (super) dragging: bool,
+    pub (super) pointer_captured: bool,
 }
 
 impl SpinSelection {
-    fn reset(&mut self) {
+   pub (super) fn reset(&mut self) {
         self.offset = Vec2::ZERO;
         self.dragging = false;
     }
@@ -183,13 +199,13 @@ struct EphemeralSubtitleText;
 #[derive(Component)]
 struct PersistentStatusText;
 #[derive(Component)]
-struct SpinPanelRoot;
+pub (super) struct SpinPanelRoot;
 #[derive(Component)]
-struct SpinBallPad;
+pub (super) struct SpinBallPad;
 #[derive(Component)]
-struct SpinTipDot;
+pub (super) struct SpinTipDot;
 #[derive(Component)]
-struct SpinLabelText;
+pub (super) struct SpinLabelText;
 
 // --- Shared Protocols (Retained for Compatibility) ---
 #[allow(dead_code)]
@@ -211,11 +227,11 @@ pub enum TypeOfMessage {
 #[derive(Component)]
 struct MyGameCamera;
 #[derive(Component)]
-struct CueBall;
+pub (super) struct CueBall;
 #[derive(Component, Debug, Copy, Clone, Eq, PartialEq, Hash)]
-struct PoolBalls(u32);
+pub (super) struct PoolBalls(u32);
 #[derive(Component)]
-struct ShotPower(f32, bool);
+pub (super) struct ShotPower(f32, bool);
 #[derive(Component)]
 struct Aimer;
 #[derive(Component)]
@@ -225,7 +241,7 @@ struct BallReactionVector;
 #[derive(Component)]
 struct FloatingNumber(usize);
 #[derive(Component)]
-struct TargetBallTorus;
+pub (super) struct TargetBallTorus;
 
 #[derive(States, Debug, Clone, PartialEq, Eq, Hash)]
 struct CorrectObjectBall(PoolBalls);
@@ -283,13 +299,14 @@ fn configure_app(app: &mut App) {
                 update_spin_widget,
                 aim_system.after(update_spin_widget),
                 rotate_torus,
-                query_target_ball_torus_in_nine_ball,
-                set_correct_object_ball_after_shot_in_nine_ball,
-                display_shot_power.after(update_spin_widget),
-                increase_shot_power,
-                ball_in_hand.after(update_spin_widget),
+             query_target_ball_torus_in_nine_ball,
+             set_correct_object_ball_after_shot_in_nine_ball,
+             display_shot_power.after(update_spin_widget),
+             increase_shot_power,
+             update_power_meter.after(increase_shot_power),
+             ball_in_hand.after(update_spin_widget),
             )
-                .run_if(should_show_player_shot_controls),
+            .run_if(should_show_player_shot_controls),
         )
         .add_systems(
             Update,
@@ -461,7 +478,7 @@ fn build_centered_text_mesh(text: &str, target_width: f32) -> Mesh {
 
 // --- Table & Visual Setup ---
 
-fn setup_physics(
+pub (super) fn setup_physics(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -737,7 +754,7 @@ fn setup_physics(
     }
 
     // 9. Gameplay helpers (aimer, power oscillator, target torus)
-    commands.spawn(ShotPower(1.0, true));
+    commands.spawn(ShotPower(SHOT_POWER_MIN, true));
     commands.spawn(Aimer).insert(Sensor);
 
     commands.spawn(TargetBallTorus).insert(MaterialMeshBundle {
@@ -752,7 +769,7 @@ fn setup_physics(
     });
 }
 
-fn setup(mut commands: Commands) {
+pub (super) fn setup(mut commands: Commands) {
     commands.spawn((
         Camera3dBundle {
             transform: Transform::from_translation(CAMERA_HEIGHT).looking_at(Vec3::ZERO, Vec3::Y),
@@ -914,19 +931,34 @@ fn setup_hud(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
             ));
         });
 
-    // 3. Single-window cue-ball spin selector (bottom-right)
+        // 3. Right-hand Power Meter + Spin Selector stack
+        spawn_right_controls_hud(&mut commands, font);
+   
+}
+
+
+/// Spawns the bottom-right HUD stack: oscillating Power Meter directly above the Spin Selector.
+pub(super) fn spawn_right_controls_hud(commands: &mut Commands, font: Handle<Font>) {
     let center_dot = (SPIN_INNER_PX - SPIN_DOT_PX) * 0.5;
+
     commands
-        .spawn((
-            SpinPanelRoot,
-            RelativeCursorPosition::default(),
-            NodeBundle {
+        .spawn(NodeBundle {
+            style: Style {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(14.0),
+                right: Val::Px(16.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Stretch,
+                row_gap: Val::Px(10.0),
+                ..default()
+            },
+            ..default()
+        })
+        .with_children(|col| {
+            // 1. Power Meter Card (above the spin selector)
+            col.spawn(NodeBundle {
                 style: Style {
-                    position_type: PositionType::Absolute,
-                    bottom: Val::Px(14.0),
-                    right: Val::Px(16.0),
                     flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
                     row_gap: Val::Px(6.0),
                     padding: UiRect::all(Val::Px(10.0)),
                     border: UiRect::all(Val::Px(1.0)),
@@ -936,98 +968,235 @@ fn setup_hud(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
                 border_color: BorderColor(Color::srgba(0.75, 0.85, 0.98, 0.25)),
                 border_radius: BorderRadius::all(Val::Px(10.0)),
                 ..default()
-            },
-        ))
-        .with_children(|panel| {
-            panel.spawn(TextBundle::from_section(
-                "SPIN",
-                TextStyle {
-                    font: font.clone(),
-                    font_size: 11.0,
-                    color: Color::srgba(0.68, 0.78, 0.90, 0.9),
-                },
-            ));
-
-            panel
-                .spawn((
-                    SpinBallPad,
-                    RelativeCursorPosition::default(),
-                    NodeBundle {
-                        style: Style {
-                            width: Val::Px(SPIN_BALL_PX),
-                            height: Val::Px(SPIN_BALL_PX),
-                            border: UiRect::all(Val::Px(SPIN_BORDER_PX)),
-                            ..default()
-                        },
-                        background_color: BackgroundColor(Color::srgb(0.95, 0.94, 0.90)),
-                        border_color: BorderColor(Color::srgba(0.55, 0.65, 0.78, 0.65)),
-                        border_radius: BorderRadius::all(Val::Percent(50.0)),
+            })
+            .with_children(|card| {
+                // Header row: "POWER" on left, live percentage on right
+                card.spawn(NodeBundle {
+                    style: Style {
+                        width: Val::Px(SPIN_BALL_PX),
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
                         ..default()
                     },
-                ))
-                .with_children(|ball| {
-                    // Subtle center crosshairs
-                    ball.spawn(NodeBundle {
-                        style: Style {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(0.0),
-                            right: Val::Px(0.0),
-                            top: Val::Px(SPIN_INNER_PX * 0.5 - 0.5),
-                            height: Val::Px(1.0),
-                            ..default()
+                    ..default()
+                })
+                .with_children(|row| {
+                    row.spawn(TextBundle::from_section(
+                        "POWER",
+                        TextStyle {
+                            font: font.clone(),
+                            font_size: 11.0,
+                            color: Color::srgba(0.68, 0.78, 0.90, 0.9),
                         },
-                        background_color: BackgroundColor(Color::srgba(0.15, 0.20, 0.28, 0.18)),
-                        ..default()
-                    });
-                    ball.spawn(NodeBundle {
-                        style: Style {
-                            position_type: PositionType::Absolute,
-                            top: Val::Px(0.0),
-                            bottom: Val::Px(0.0),
-                            left: Val::Px(SPIN_INNER_PX * 0.5 - 0.5),
-                            width: Val::Px(1.0),
-                            ..default()
-                        },
-                        background_color: BackgroundColor(Color::srgba(0.15, 0.20, 0.28, 0.18)),
-                        ..default()
-                    });
-
-                    // Movable cue-tip contact dot
-                    ball.spawn((
-                        SpinTipDot,
-                        NodeBundle {
-                            style: Style {
-                                position_type: PositionType::Absolute,
-                                width: Val::Px(SPIN_DOT_PX),
-                                height: Val::Px(SPIN_DOT_PX),
-                                left: Val::Px(center_dot),
-                                top: Val::Px(center_dot),
-                                border: UiRect::all(Val::Px(1.5)),
-                                ..default()
+                    ));
+                    row.spawn((
+                        PowerMeterValueText,
+                        TextBundle::from_section(
+                            "0%",
+                            TextStyle {
+                                font: font.clone(),
+                                font_size: 11.5,
+                                color: Color::srgba(0.95, 0.97, 1.0, 0.95),
                             },
-                            background_color: BackgroundColor(Color::srgb(0.86, 0.16, 0.16)),
-                            border_color: BorderColor(Color::WHITE),
-                            border_radius: BorderRadius::all(Val::Percent(50.0)),
-                            ..default()
-                        },
+                        ),
                     ));
                 });
 
-            panel.spawn((
-                SpinLabelText,
-                TextBundle::from_section(
-                    "Center  •  R reset",
-                    TextStyle {
-                        font,
-                        font_size: 11.5,
-                        color: Color::srgba(0.90, 0.94, 0.99, 0.92),
+                // Recessed horizontal bar track matching the spin ball's width
+                card.spawn(NodeBundle {
+                    style: Style {
+                        width: Val::Px(SPIN_BALL_PX),
+                        height: Val::Px(POWER_BAR_HEIGHT_PX),
+                        border: UiRect::all(Val::Px(1.0)),
+                        overflow: Overflow::clip(),
+                        ..default()
                     },
-                ),
-            ));
+                    background_color: BackgroundColor(Color::srgba(0.02, 0.04, 0.07, 0.92)),
+                    border_color: BorderColor(Color::srgba(0.55, 0.65, 0.78, 0.45)),
+                    border_radius: BorderRadius::all(Val::Px(5.0)),
+                    ..default()
+                })
+                .with_children(|track| {
+                    // Live dynamic fill bar
+                    track.spawn((
+                        PowerMeterFill,
+                        NodeBundle {
+                            style: Style {
+                                width: Val::Percent(0.0),
+                                height: Val::Percent(100.0),
+                                ..default()
+                            },
+                            background_color: BackgroundColor(Color::srgb(0.22, 0.86, 0.48)),
+                            ..default()
+                        },
+                    ));
+
+                    // 25% / 50% / 75% reference ticks drawn above the fill
+                    for pct in [25.0_f32, 50.0, 75.0] {
+                        track.spawn(NodeBundle {
+                            style: Style {
+                                position_type: PositionType::Absolute,
+                                left: Val::Percent(pct),
+                                top: Val::Px(0.0),
+                                bottom: Val::Px(0.0),
+                                width: Val::Px(1.0),
+                                ..default()
+                            },
+                            background_color: BackgroundColor(Color::srgba(0.04, 0.06, 0.10, 0.55)),
+                            ..default()
+                        });
+                    }
+                });
+            });
+
+            // 2. Existing Cue-Ball Spin Selector Card (kept separate so hovering the power bar doesn't capture spin clicks)
+            col.spawn((
+                SpinPanelRoot,
+                RelativeCursorPosition::default(),
+                NodeBundle {
+                    style: Style {
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        row_gap: Val::Px(6.0),
+                        padding: UiRect::all(Val::Px(10.0)),
+                        border: UiRect::all(Val::Px(1.0)),
+                        ..default()
+                    },
+                    background_color: BackgroundColor(Color::srgba(0.05, 0.08, 0.12, 0.80)),
+                    border_color: BorderColor(Color::srgba(0.75, 0.85, 0.98, 0.25)),
+                    border_radius: BorderRadius::all(Val::Px(10.0)),
+                    ..default()
+                },
+            ))
+            .with_children(|panel| {
+                panel.spawn(TextBundle::from_section(
+                    "SPIN",
+                    TextStyle {
+                        font: font.clone(),
+                        font_size: 11.0,
+                        color: Color::srgba(0.68, 0.78, 0.90, 0.9),
+                    },
+                ));
+
+                panel
+                    .spawn((
+                        SpinBallPad,
+                        RelativeCursorPosition::default(),
+                        NodeBundle {
+                            style: Style {
+                                width: Val::Px(SPIN_BALL_PX),
+                                height: Val::Px(SPIN_BALL_PX),
+                                border: UiRect::all(Val::Px(SPIN_BORDER_PX)),
+                                ..default()
+                            },
+                            background_color: BackgroundColor(Color::srgb(0.95, 0.94, 0.90)),
+                            border_color: BorderColor(Color::srgba(0.55, 0.65, 0.78, 0.65)),
+                            border_radius: BorderRadius::all(Val::Percent(50.0)),
+                            ..default()
+                        },
+                    ))
+                    .with_children(|ball| {
+                        ball.spawn(NodeBundle {
+                            style: Style {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(0.0),
+                                right: Val::Px(0.0),
+                                top: Val::Px(SPIN_INNER_PX * 0.5 - 0.5),
+                                height: Val::Px(1.0),
+                                ..default()
+                            },
+                            background_color: BackgroundColor(Color::srgba(0.15, 0.20, 0.28, 0.18)),
+                            ..default()
+                        });
+                        ball.spawn(NodeBundle {
+                            style: Style {
+                                position_type: PositionType::Absolute,
+                                top: Val::Px(0.0),
+                                bottom: Val::Px(0.0),
+                                left: Val::Px(SPIN_INNER_PX * 0.5 - 0.5),
+                                width: Val::Px(1.0),
+                                ..default()
+                            },
+                            background_color: BackgroundColor(Color::srgba(0.15, 0.20, 0.28, 0.18)),
+                            ..default()
+                        });
+                        ball.spawn((
+                            SpinTipDot,
+                            NodeBundle {
+                                style: Style {
+                                    position_type: PositionType::Absolute,
+                                    width: Val::Px(SPIN_DOT_PX),
+                                    height: Val::Px(SPIN_DOT_PX),
+                                    left: Val::Px(center_dot),
+                                    top: Val::Px(center_dot),
+                                    border: UiRect::all(Val::Px(1.5)),
+                                    ..default()
+                                },
+                                background_color: BackgroundColor(Color::srgb(0.86, 0.16, 0.16)),
+                                border_color: BorderColor(Color::WHITE),
+                                border_radius: BorderRadius::all(Val::Percent(50.0)),
+                                ..default()
+                            },
+                        ));
+                    });
+
+                panel.spawn((
+                    SpinLabelText,
+                    TextBundle::from_section(
+                        "Center  •  R reset",
+                        TextStyle {
+                            font,
+                            font_size: 11.5,
+                            color: Color::srgba(0.90, 0.94, 0.99, 0.92),
+                        },
+                    ),
+                ));
+            });
         });
 }
 
-fn update_spin_widget(
+fn power_gradient_color(t: f32) -> Color {
+    if t < 0.5 {
+        let u = t * 2.0;
+        Color::srgb(
+            0.22 + (0.98 - 0.22) * u,
+            0.86 + (0.78 - 0.86) * u,
+            0.48 + (0.16 - 0.48) * u,
+        )
+    } else {
+        let u = (t - 0.5) * 2.0;
+        Color::srgb(
+            0.98 + (0.95 - 0.98) * u,
+            0.78 + (0.24 - 0.78) * u,
+            0.16 + (0.24 - 0.16) * u,
+        )
+    }
+}
+
+pub(super) fn update_power_meter(
+    shot_power_q: Query<&ShotPower>,
+    mut fill_q: Query<(&mut Style, &mut BackgroundColor), With<PowerMeterFill>>,
+    mut label_q: Query<&mut Text, With<PowerMeterValueText>>,
+) {
+    let Ok(shot_power) = shot_power_q.get_single() else {
+        return;
+    };
+
+    let t = ((shot_power.0 - SHOT_POWER_MIN) / (SHOT_POWER_MAX - SHOT_POWER_MIN)).clamp(0.0, 1.0);
+    let color = power_gradient_color(t);
+
+    if let Ok((mut style, mut bg)) = fill_q.get_single_mut() {
+        style.width = Val::Percent(t * 100.0);
+        bg.0 = color;
+    }
+
+    if let Ok(mut text) = label_q.get_single_mut() {
+        text.sections[0].value = format!("{:.0}%", t * 100.0);
+        text.sections[0].style.color = color;
+    }
+}
+
+pub (super) fn update_spin_widget(
     mut spin: ResMut<SpinSelection>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -1073,7 +1242,7 @@ fn update_spin_widget(
     }
 }
 
-fn compute_shot_angvel(direction: Vec3, power: f32, spin_offset: Vec2) -> Vec3 {
+pub (super) fn compute_shot_angvel(direction: Vec3, power: f32, spin_offset: Vec2) -> Vec3 {
     let dir = Vec3::new(direction.x, 0.0, direction.z).normalize_or_zero();
     if dir.length_squared() < 1e-6 || spin_offset.length_squared() < 1e-6 {
         return Vec3::ZERO;
@@ -1571,7 +1740,7 @@ fn query_target_ball_torus_in_nine_ball(
 
 // --- Ball Spawning ---
 
-fn ball_color(n: usize) -> Color {
+pub (super) fn ball_color(n: usize) -> Color {
     match n {
         1 | 9 => Color::srgb(0.98, 0.85, 0.12),
         2 => Color::srgb(0.08, 0.25, 0.88),
@@ -1632,7 +1801,7 @@ fn spawn_pool_balls(
 
 // --- Input/Aiming Logic ---
 
-fn get_vec3_of_local_cursor_position_from_global(
+pub (super) fn get_vec3_of_local_cursor_position_from_global(
     camera: &Camera,
     camera_transform: &GlobalTransform,
     window: &Window,
@@ -1872,7 +2041,7 @@ fn aim_system(
 
 // --- Visual/Cosmetic Logic ---
 
-fn rotate_torus(mut query: Query<&mut Transform, With<TargetBallTorus>>, time: Res<Time>) {
+pub (super) fn rotate_torus(mut query: Query<&mut Transform, With<TargetBallTorus>>, time: Res<Time>) {
     let mut counter = 1.0;
     for mut transform in &mut query {
         transform.rotate_y(time.delta_seconds() / 0.25 * counter);
@@ -1980,7 +2149,7 @@ fn setup_numbers_above_pool_balls(
     }
 }
 
-fn increase_shot_power(mut shot_power_query: Query<(Entity, &mut ShotPower)>) {
+pub (super) fn increase_shot_power(mut shot_power_query: Query<(Entity, &mut ShotPower)>) {
     if let Ok((_, mut shot_power)) = shot_power_query.get_single_mut() {
         if shot_power.1 {
             shot_power.0 += 0.02;

@@ -87,6 +87,57 @@ pub enum GamePhase {
     GameEnded,
 }
 
+
+// --- Tactics Shared Protocol ---
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TacticMode {
+    #[default]
+    OpenPlay,
+    TimeRunout,
+    ShotRunout,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct TacticBallSpec {
+    pub number: u32,
+    pub x: f32,
+    pub z: f32,
+    pub is_cue: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct TacticPayload {
+    pub tactic_id: String,
+    pub title: String,
+    pub rating: i32,
+    pub mode: TacticMode,
+    pub balls: Vec<TacticBallSpec>,
+    pub cue_ball_in_hand: bool,
+    pub par_shots: u32,
+    pub time_limit_secs: Option<f32>,
+    pub fail_on_no_pocket: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ShotRecord {
+    pub power: f32,
+    pub dir: [f32; 2],
+    pub angvel: [f32; 3],
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct TacticResult {
+    pub tactic_id: String,
+    pub mode: TacticMode,
+    pub solved: bool,
+    pub fail_reason: Option<String>,
+    pub shots_taken: u32,
+    pub elapsed_ms: u32,
+    pub shot_log: Vec<ShotRecord>,
+}
+
+
 #[cfg(target_arch = "wasm32")]
 #[path = "client/lib.rs"]
 pub mod client;
