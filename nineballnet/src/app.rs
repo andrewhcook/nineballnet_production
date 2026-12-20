@@ -55,6 +55,7 @@ impl Hooks for App {
             .add_route(controllers::matchmaking::routes())
             .add_route(controllers::auth::routes())
             .add_route(controllers::web::routes())
+            .add_route(controllers::tactics::routes())
     }
     async fn connect_workers(ctx: &AppContext, queue: &Queue) -> Result<()> {
         queue.register(crate::workers::matchmaking::MatchmakingWorker::build(ctx)).await?;
