@@ -23,6 +23,7 @@ RUN apt-get update && apt-get install -y openssl ca-certificates postgresql-clie
 WORKDIR /app
 COPY --from=builder /usr/src/app/target/release/nineballnet-cli /app/nineballnet_api
 COPY --from=builder /usr/src/app/nineballnet/config /app/config
+COPY --from=builder /usr/src/app/nineballnet/seed_tactics.sql /app/seed_tactics.sql
 
 # Copy the client assets you just restored (if you want them served)
 COPY --from=builder /usr/src/app/nineballnet/assets /app/assets
