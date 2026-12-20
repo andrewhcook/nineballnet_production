@@ -65,7 +65,7 @@ services:
           type: web
           name: nineballnet-api
           envVarKey: JWT_SECRET
-    dockerCommand: "./nineballnet_api workers start"
+    dockerCommand: "./nineballnet_api w start"
 
 # --- Databases (Postgres Only) ---
 databases:
