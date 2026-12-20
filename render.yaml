@@ -70,6 +70,6 @@ services:
 # --- Databases (Postgres Only) ---
 databases:
   - name: nineballnet-db
-    plan: free
+    plan:  Basic-256mb
     databaseName: nineballnet
     user: nineball_user
